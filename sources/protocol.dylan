@@ -11,6 +11,18 @@ define constant $diagnostic-severity-warning = 2;
 //define constant $diagnostic-severity-hint = 4;
 
 
+// --- CompletionItemKind ---
+
+define constant $completion-item-kind-function = 3;
+define constant $completion-item-kind-variable = 6;
+define constant $completion-item-kind-class = 7;
+define constant $completion-item-kind-keyword = 14;
+define constant $completion-item-kind-constant = 21;
+
+// Clients ask again, as more is typed, if there are more completions than this.
+define constant $maximum-completions = 200;
+
+
 // --- ErrorCodes ---
 
 // Define by JSON

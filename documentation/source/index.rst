@@ -19,6 +19,7 @@ As of 2024-04-19, the server implements
 * Jump to definition
 * Diagnostics (i.e., compiler warnings)
 * Hover (i.e., argument lists)
+* Completion of names
 
 When applied to a symbol which is bound to a generic function, "jump to
 definition" will show a list containing the generic function and its specific

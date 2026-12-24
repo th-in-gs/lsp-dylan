@@ -64,6 +64,7 @@ define handler initialize
   // TODO(cgay): diagnosticProvider
   let capabilities = json("positionEncoding", *position-encoding*,
                           "hoverProvider", #t,
+                          "completionProvider", json("triggerCharacters", #["<"]),
                           "textDocumentSync", 1,
                           "declarationProvider", #t,
                           "definitionProvider", #t,
@@ -199,6 +200,37 @@ define handler textDocument/hover
                 end;
     send-response(session, id, hover | $null);
   end if;
+end handler;
+
+// Offer the names, visible in the document's module, that start with what's before the cursor.
+// They come from the compiler database, so names defined since the last save aren't included.
+// https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_completion
+define handler textDocument/completion
+    (session :: <session>, id, params)
+  let (doc, line, column) = textdocumentposition-to-position(params);
+  let module = doc & doc.document-module;
+  let prefix = module & name-prefix-at-position(doc, line, column);
+  if (prefix)
+    let names = visible-names(module, prefix);
+    let count = min(names.size, $maximum-completions);
+    let text = doc.document-lines[line];
+    let start = index-to-character(text, column - prefix.size);
+    let range = make-lsp-range(make-lsp-position(line, start),
+                               make-lsp-position(line, index-to-character(text, column)));
+    // The range is given because clients don't agree on which characters are part of a name.
+    local method completion-item (name :: <string>, object :: od/<environment-object>)
+            json("label", name,
+                 "kind", completion-item-kind(object),
+                 "filterText", name,
+                 "textEdit", json("range", range, "newText", name))
+          end;
+    let items = map(method (entry) completion-item(entry.head, entry.tail) end,
+                    copy-sequence(names, end: count));
+    send-response(session, id, json("isIncomplete", count < names.size,
+                                    "items", items));
+  else
+    send-response(session, id, $null);
+  end;
 end handler;
 
 // https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_didOpen
@@ -576,6 +608,19 @@ define function symbol-at-position
     log-debug("line %d column %d not in range for document %s",
               line, column, doc.document-uri);
     #f
+  end
+end function;
+
+// The part of a Dylan name that's before a position; or #f if there's none.
+define function name-prefix-at-position
+    (doc :: <open-document>, line, column) => (prefix :: false-or(<string>))
+  let text = element(doc.document-lines, line, default: "");
+  if (column <= text.size)
+    let start = column;
+    while (start > 0 & member?(text[start - 1], $dylan-name-characters))
+      start := start - 1;
+    end;
+    start < column & copy-sequence(text, start: start, end: column)
   end
 end function;
 

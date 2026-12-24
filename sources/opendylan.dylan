@@ -121,6 +121,64 @@ define function describe-symbol
   end
 end function;
 
+// Find the names that code in a module can use, whether they are defined there or imported.
+//
+// Parameters:
+//  module - a <module-object>
+//  prefix - a <string> that the names must start with. Case is ignored.
+// Returns:
+//  a sequence of pairs of a name and the <environment-object> it names, in order of name
+define function visible-names
+    (module :: od/<module-object>, prefix :: <string>) => (names :: <sequence>)
+  let found = make(<stretchy-vector>);
+  local method note-name (name-object :: od/<name-object>)
+          let name = od/environment-object-primitive-name(*project*, name-object);
+          // Leave out names that can't be written: those of macros used with 'define', which
+          // are written without the "-definer", and the compiler's own ("<x> constructor").
+          if (name & starts-with-ignoring-case?(name, prefix)
+                & ~ends-with?(name, "-definer")
+                & ~member?(' ', name))
+            let object = od/name-value(*project*, name-object);
+            if (object)
+              add!(found, pair(name, object));
+            end;
+          end;
+        end;
+  od/do-namespace-names(note-name, *project*, module, imported?: #t);
+  sort!(found, test: method (a, b) a.head < b.head end)
+end function;
+
+define function starts-with-ignoring-case?
+    (name :: <string>, prefix :: <string>) => (starts? :: <boolean>)
+  name.size >= prefix.size
+    & string-equal-ic?(name, prefix, end1: prefix.size)
+end function;
+
+define method completion-item-kind
+    (object :: od/<environment-object>) => (kind :: <integer>)
+  $completion-item-kind-variable
+end method;
+
+define method completion-item-kind
+    (object :: od/<class-object>) => (kind :: <integer>)
+  $completion-item-kind-class
+end method;
+
+define method completion-item-kind
+    (object :: od/<function-object>) => (kind :: <integer>)
+  $completion-item-kind-function
+end method;
+
+define method completion-item-kind
+    (object :: od/<macro-object>) => (kind :: <integer>)
+  $completion-item-kind-keyword
+end method;
+
+define method completion-item-kind
+    (object :: od/<constant-object>) => (kind :: <integer>)
+  $completion-item-kind-constant
+end method;
+
 // Given a definition, make a list of all the places it is used.
 //
 // Parameters:
