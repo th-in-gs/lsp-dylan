@@ -36,3 +36,20 @@ define test test-utf-8-positions ()
     assert-equal(index, index-to-character($line, index, encoding: "utf-8"));
   end;
 end test;
+
+define test test-client-has-snippets? ()
+  local method params (completion-item)
+          json("capabilities",
+               json("textDocument", json("completion", json("completionItem", completion-item))))
+        end;
+  assert-true(client-has-snippets?(params(json("snippetSupport", #t))));
+  assert-false(client-has-snippets?(params(json("snippetSupport", #f))));
+  assert-false(client-has-snippets?(params(json())));
+  assert-false(client-has-snippets?(json()));
+end test;
+
+define test test-make-call-snippet ()
+  assert-equal("f()$0", make-call-snippet("f", #()));
+  assert-equal("f(${1:x}, ${2:y-z})$0", make-call-snippet("f", #("x", "y-z")));
+  assert-equal("\\$f(${1:\\$x})$0", make-call-snippet("$f", #("$x")));
+end test;

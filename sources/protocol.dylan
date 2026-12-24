@@ -19,6 +19,44 @@ define constant $completion-item-kind-class = 7;
 define constant $completion-item-kind-keyword = 14;
 define constant $completion-item-kind-constant = 21;
 
+define constant $insert-text-format-snippet = 2;
+
+// Whether the client can fill in a completion that has places for arguments: f(${1:x}, ${2:y})
+// https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#snippet_syntax
+define variable *snippets?* :: <boolean> = #f;
+
+define function client-has-snippets?
+    (initialize-params :: <string-table>) => (snippets? :: <boolean>)
+  let found = initialize-params;
+  for (key in #("capabilities", "textDocument", "completion", "completionItem", "snippetSupport"))
+    found := instance?(found, <table>) & element(found, key, default: #f);
+  end;
+  found == #t
+end function;
+
+// Text that's to be as it is in a snippet.
+define function escape-snippet
+    (text :: <string>) => (snippet :: <string>)
+  let escaped = make(<stretchy-vector>);
+  for (char in text)
+    if (member?(char, "$}\\"))
+      add!(escaped, '\\');
+    end;
+    add!(escaped, char);
+  end;
+  as(<string>, escaped)
+end function;
+
+// A call with a place for each of its arguments.
+define function make-call-snippet
+    (name :: <string>, arguments :: <sequence>) => (snippet :: <string>)
+  let places = map(method (argument, number)
+                     format-to-string("${%d:%s}", number, escape-snippet(argument))
+                   end,
+                   arguments, range(from: 1));
+  concatenate(escape-snippet(name), "(", join(places, ", "), ")$0")
+end function;
+
 // Clients ask again, as more is typed, if there are more completions than this.
 define constant $maximum-completions = 200;
 

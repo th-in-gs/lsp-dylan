@@ -154,6 +154,35 @@ define function starts-with-ignoring-case?
     & string-equal-ic?(name, prefix, end1: prefix.size)
 end function;
 
+// A call of a function, as a completion's label and as a snippet; or #f, if the object isn't a
+// function, or is one that isn't usually called by its name. The label has all the parameters,
+// and the snippet those that are required.
+define method call-snippet
+    (name :: <string>, object :: <object>)
+ => (label :: false-or(<string>), snippet :: false-or(<string>))
+  values(#f, #f)
+end method;
+
+define method call-snippet
+    (name :: <string>, function :: od/<dylan-function-object>)
+ => (label :: false-or(<string>), snippet :: false-or(<string>))
+  if (~any?(alphabetic?, name) | ends-with?(name, "-setter"))
+    values(#f, #f)
+  else
+    let (required, rest, keys) = od/function-parameters(*project*, function);
+    let names = map(od/parameter-name, required);
+    let optional = if (rest & keys.empty?)
+                     list(concatenate("#rest ", od/parameter-name(rest)))
+                   else
+                     map(method (key)
+                           concatenate(od/parameter-keyword(key) | od/parameter-name(key), ":")
+                         end, keys)
+                   end;
+    values(concatenate(name, "(", join(concatenate(names, optional), ", "), ")"),
+           make-call-snippet(name, names))
+  end
+end method;
+
 define method completion-item-kind
     (object :: od/<environment-object>) => (kind :: <integer>)
   $completion-item-kind-variable

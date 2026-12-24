@@ -58,6 +58,7 @@ define handler initialize
   end;
 
   *position-encoding* := choose-position-encoding(params);
+  *snippets?* := client-has-snippets?(params);
   log-debug("initialize: position encoding is %s", *position-encoding*);
 
   // Return the capabilities of this server
@@ -204,6 +205,8 @@ end handler;
 
 // Offer the names, visible in the document's module, that start with what's before the cursor.
 // They come from the compiler database, so names defined since the last save aren't included.
+// If the client has snippets, a function is offered twice: its name, as it may not be about to be
+// called, and a call of it, with its required arguments to fill in.
 // https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_completion
 define handler textDocument/completion
     (session :: <session>, id, params)
@@ -217,15 +220,27 @@ define handler textDocument/completion
     let start = index-to-character(text, column - prefix.size);
     let range = make-lsp-range(make-lsp-position(line, start),
                                make-lsp-position(line, index-to-character(text, column)));
+    let calls? = *snippets?* & ~(column < text.size & text[column] = '(');
+    let items = make(<stretchy-vector>);
     // The range is given because clients don't agree on which characters are part of a name.
-    local method completion-item (name :: <string>, object :: od/<environment-object>)
-            json("label", name,
-                 "kind", completion-item-kind(object),
-                 "filterText", name,
-                 "textEdit", json("range", range, "newText", name))
+    local method add-item (name :: <string>, object :: od/<environment-object>,
+                           label :: <string>, new-text :: <string>) => (item :: <string-table>)
+            let item = json("label", label,
+                            "kind", completion-item-kind(object),
+                            "filterText", name,
+                            "sortText", integer-to-string(items.size, size: 4),
+                            "textEdit", json("range", range, "newText", new-text));
+            add!(items, item);
+            item
           end;
-    let items = map(method (entry) completion-item(entry.head, entry.tail) end,
-                    copy-sequence(names, end: count));
+    for (entry in names, i from 0 below count)
+      let (name, object) = values(entry.head, entry.tail);
+      add-item(name, object, name, name);
+      let (label, snippet) = if (calls?) call-snippet(name, object) end;
+      if (snippet)
+        add-item(name, object, label, snippet)["insertTextFormat"] := $insert-text-format-snippet;
+      end;
+    end;
     send-response(session, id, json("isIncomplete", count < names.size,
                                     "items", items));
   else

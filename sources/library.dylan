@@ -74,5 +74,7 @@ define module lsp-dylan-impl
       session-output-stream,
     choose-position-encoding,
     character-to-index,
-    index-to-character;
+    index-to-character,
+    client-has-snippets?,
+    make-call-snippet;
 end module;
