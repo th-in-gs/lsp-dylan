@@ -513,8 +513,7 @@ define handler textDocument/references
         let references = all-references(env-object, include-self?: include-declaration);
         if (~empty?(references))
           locations := map(method(reference)
-                             let source-location = get-location(reference);
-                             source-location-to-lsp-location(source-location);
+                             object-to-lsp-location(reference);
                            end, references);
         end;
       end;
@@ -632,18 +631,18 @@ define function lookup-symbol
   let object = get-environment-object(symbol, module: module);
   if (object)
     let defs = all-definitions(*project*, object);
-    let locs = map(get-location, defs);
-    map(source-location-to-lsp-location, locs);
+    map(object-to-lsp-location, defs);
   else
     #()
   end if;
 end function;
 
-// Convert a <source-location> to LSP's Location object
-define function source-location-to-lsp-location
-    (source-location :: <source-location>) => (location :: <object>)
+// Make LSP's Location object for where an <environment-object> is defined
+define function object-to-lsp-location
+    (object :: od/<environment-object>) => (location :: <object>)
+  let source-location = get-location(object);
   let source-record = source-location.source-location-source-record;
-  let absolute-path = source-record.source-record-location;
+  let absolute-path = find-source-file(source-record.source-record-location, object);
   let (name, start-line)
     = source-line-location(source-record, source-location.source-location-start-line);
   let (name, end-line)

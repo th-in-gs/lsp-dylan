@@ -202,6 +202,61 @@ define function get-location
   od/environment-object-source-location(*project*, object);
 end function;
 
+// Find the file that an object is defined in.
+//
+// The libraries that are released with Open Dylan are already compiled, into the release's
+// "databases" directory, and their source files are taken to be there too. If a file isn't, look
+// for it in the release's sources: it's in the same place relative to the library's LID file.
+//
+// Parameters:
+//  file - the <file-locator> given by the object's source record
+//  object - an <environment-object>
+// Returns:
+//  the <file-locator> of the source file, or the one given if it can't be found
+define function find-source-file
+    (file :: <file-locator>, object :: od/<environment-object>) => (file :: <file-locator>)
+  let databases = ~file-exists?(file) & enclosing-directory(file, "databases");
+  let library = databases & od/environment-object-library(*project*, object);
+  let name = library & od/environment-object-primitive-name(*project*, library);
+  let directory = name & released-library-directory(databases.locator-directory, name);
+  let found = directory & merge-locators(relative-locator(file, databases), directory);
+  if (found & file-exists?(found)) found else file end
+end function;
+
+define function enclosing-directory
+    (file :: <file-locator>, name :: <string>) => (directory :: false-or(<directory-locator>))
+  iterate loop (directory = file.locator-directory)
+    if (directory)
+      if (directory.locator-name = name)
+        directory
+      else
+        loop(directory.locator-directory)
+      end
+    end
+  end
+end function;
+
+// The directory of a library's LID file, from the release's registry.
+define function released-library-directory
+    (release :: <directory-locator>, library :: <string>)
+ => (directory :: false-or(<directory-locator>))
+  let sources = subdirectory-locator(release, "sources");
+  let prefix = "abstract://dylan/";
+  any?(method (platform)
+         let entry = file-locator(subdirectory-locator(sources, "registry", platform),
+                                  as-lowercase(library));
+         let line = file-exists?(entry)
+                      & with-open-file (stream = entry)
+                          read-line(stream, on-end-of-stream: "")
+                        end;
+         if (line & starts-with?(line, prefix))
+           let lid-file = as(<file-locator>, copy-sequence(line, start: prefix.size));
+           merge-locators(lid-file, sources).locator-directory
+         end
+       end,
+       list(as(<string>, target-platform-name()), "generic"))
+end function;
+
 define function list-all-package-names ()
   local method collect-project
             (dir :: <pathname>, filename :: <string>, type :: <file-type>)
