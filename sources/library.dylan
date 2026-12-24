@@ -71,5 +71,8 @@ define module lsp-dylan-impl
     send-raw-message,
     send-request,
     <stdio-session>,
-      session-output-stream;
+      session-output-stream,
+    choose-position-encoding,
+    character-to-index,
+    index-to-character;
 end module;

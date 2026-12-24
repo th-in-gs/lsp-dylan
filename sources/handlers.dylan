@@ -57,9 +57,13 @@ define handler initialize
     session.session-state := $session-active
   end;
 
+  *position-encoding* := choose-position-encoding(params);
+  log-debug("initialize: position encoding is %s", *position-encoding*);
+
   // Return the capabilities of this server
   // TODO(cgay): diagnosticProvider
-  let capabilities = json("hoverProvider", #t,
+  let capabilities = json("positionEncoding", *position-encoding*,
+                          "hoverProvider", #t,
                           "textDocumentSync", 1,
                           "declarationProvider", #t,
                           "definitionProvider", #t,
@@ -280,7 +284,13 @@ define function publish-diagnostics
   // to send warnings separately for each file that has them.
   let context = server-context(*dylan-compiler*);
   let project = od/context-project(context);
+  let lines-by-uri = make(<string-table>); // Read each file once.
   local
+    method line-position (uri, line, column)
+      let lines = element(lines-by-uri, uri, default: #f)
+                    | (lines-by-uri[uri] := uri-lines(uri));
+      make-lsp-position(line, index-to-character(element(lines, line, default: ""), column))
+    end method,
     method source-uri (loc)
       let sr = loc & loc.source-location-source-record;
       if (sr)
@@ -300,8 +310,9 @@ define function publish-diagnostics
         let eoff = loc.source-location-end-offset;
         let end-line = eoff.source-offset-line + sr.source-record-start-line - 1;
         let end-col = eoff.source-offset-column;
-        make-lsp-range(make-lsp-position(start-line, start-col),
-                       make-lsp-position(end-line, end-col));
+        let uri = source-uri(loc);
+        make-lsp-range(line-position(uri, start-line, start-col),
+                       line-position(uri, end-line, end-col));
       end
     end method;
   let warnings-by-uri = make(<string-table>);
@@ -513,6 +524,19 @@ define method document-module
 end method;
 
 
+// The lines of a file, as the compiler reads them; or none, if it can't be read. (The client
+// may have changed its copy since.)
+define function uri-lines (uri :: <string>) => (lines :: <sequence>)
+  block ()
+    with-open-file (stream = file-uri-to-locator(uri))
+      split-lines(as(<byte-string>, read-to-end(stream)))
+    end
+  exception (err :: <error>)
+    log-debug("uri-lines: can't read %s: %s", uri, err);
+    #()
+  end
+end function;
+
 define function register-file (uri, contents)
   log-debug("register-file(%=)", uri);
   let lines = split-lines(contents);
@@ -582,12 +606,18 @@ define function source-location-to-lsp-location
   let start-column = source-location.source-location-start-column;
   let end-column = source-location.source-location-end-column;
   let uri = locator-to-file-uri(absolute-path);
-  make-lsp-location(uri, start-line - 1, start-column, end-line - 1, end-column);
+  let lines = uri-lines(uri);
+  local method character (line, column)
+          index-to-character(element(lines, line - 1, default: ""), column)
+        end;
+  make-lsp-location(uri,
+                    start-line - 1, character(start-line, start-column),
+                    end-line - 1, character(end-line, end-column));
 end function;
 
 // Convert TextDocumentPositionParams to (doc, line, column)
 // See https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocumentPositionParams
-// line and column are zero-based
+// line and column are zero-based, and column is an index into the line.
 define function textdocumentposition-to-position
     (params :: <object>) => (doc :: false-or(<open-document>), line :: <integer>, column :: <integer>)
   let text-document = params["textDocument"];
@@ -595,7 +625,8 @@ define function textdocumentposition-to-position
   let position = params["position"];
   let (line, column) = decode-lsp-position(position);
   let doc = element($documents, uri, default: #f);
-  values(doc, line, column)
+  let text = if (doc) element(doc.document-lines, line, default: "") else "" end;
+  values(doc, line, character-to-index(text, column))
 end function;
 
 // Find the project library name to open.  Either it is set in the per-directory config

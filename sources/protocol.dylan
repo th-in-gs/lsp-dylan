@@ -102,6 +102,71 @@ define function decode-lsp-position
   values(line, character)
 end function;
 
+// What the "character" of a Position counts: bytes, if this is "utf-8", or UTF-16 code units,
+// if it's "utf-16". The client says which it knows in the "initialize" request, and the server
+// chooses. It's UTF-16 if nothing is said.
+// https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#positionEncodingKind
+define variable *position-encoding* :: <string> = "utf-16";
+
+// UTF-8 is best, as lines are kept as UTF-8, and the compiler's columns count bytes.
+define function choose-position-encoding
+    (initialize-params :: <string-table>) => (encoding :: <string>)
+  let encodings = initialize-params;
+  for (key in #("capabilities", "general", "positionEncodings"))
+    encodings := instance?(encodings, <table>) & element(encodings, key, default: #f);
+  end;
+  if (instance?(encodings, <sequence>) & member?("utf-8", encodings, test: \=))
+    "utf-8"
+  else
+    "utf-16"
+  end
+end function;
+
+// How many UTF-16 code units a character has, counted at its first byte in UTF-8.
+define function utf-16-units
+    (byte :: <character>) => (units :: <integer>)
+  let code = as(<integer>, byte);
+  case
+    code >= #x80 & code < #xC0 => 0; // Not the first byte.
+    code >= #xF0 => 2;               // A surrogate pair.
+    otherwise => 1;
+  end
+end function;
+
+// Convert a Position's character to an index into its line. One past the end of the line stays
+// as far past it.
+define function character-to-index
+    (line :: <string>, character :: <integer>, #key encoding = *position-encoding*)
+ => (index :: <integer>)
+  if (encoding = "utf-8")
+    character
+  else
+    let index = 0;
+    let units = 0;
+    while (index < line.size
+             & (units < character | utf-16-units(line[index]) = 0))
+      units := units + utf-16-units(line[index]);
+      index := index + 1;
+    end;
+    index + max(0, character - units)
+  end
+end function;
+
+// Convert an index into a line, or one of the compiler's columns, to a Position's character.
+define function index-to-character
+    (line :: <string>, index :: <integer>, #key encoding = *position-encoding*)
+ => (character :: <integer>)
+  if (encoding = "utf-8")
+    index
+  else
+    let units = 0;
+    for (byte in line, i from 0 below index)
+      units := units + utf-16-units(byte);
+    end;
+    units + max(0, index - line.size)
+  end
+end function;
+
 // Create a MarkupContent json object.
 // https://microsoft.github.io/language-server-protocol/specifications/specification-3-15/#markupContent
 define function make-lsp-markup-content (txt, #key markdown?)
